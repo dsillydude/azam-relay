@@ -1,9 +1,9 @@
-import re, json
+import re, json, os
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI()
+app = FastAPI(title="Azam Relay")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 CHANNELS = {
@@ -16,6 +16,7 @@ CHANNELS = {
     "azamzetu": "https://proxy.dizzertv.live/aa.php?ch=azamzetu",
     "azamone":  "https://proxy.dizzertv.live/aa.php?ch=azamone",
 }
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.91 Mobile Safari/537.36",
     "X-Package-Name": "com.dizzer.tv",
@@ -24,17 +25,26 @@ HEADERS = {
     "Origin": "https://dizzertv.live",
 }
 
-def parse(html):
-    m = re.search(r'const\s+data\s*=\s*(\{[^<]{10,500}\})\s*;', html, re.DOTALL)
+def parse(html: str):
+    # Try direct field extraction first (most reliable)
+    m = re.search(r'"streamUrl"\s*:\s*"([^"]+)"', html)
     if m:
+        url = m.group(1)
+        ck = re.search(r'"clearKey"\s*:\s*"([^"]+)"', html)
+        return {"streamUrl": url, "clearKey": ck.group(1) if ck else None}
+    # Fallback: JSON block
+    m2 = re.search(r'const\s+data\s*=\s*(\{[^}]{10,2000}\})\s*;', html)
+    if m2:
         try:
-            d = json.loads(m.group(1))
+            d = json.loads(m2.group(1))
             if d.get("streamUrl"):
                 return {"streamUrl": d["streamUrl"], "clearKey": d.get("clearKey")}
-        except: pass
-    m2 = re.search(r'https?://\S+\.mpd\S*', html)
-    if m2:
-        return {"streamUrl": m2.group(0), "clearKey": None}
+        except Exception:
+            pass
+    # Last resort: bare MPD URL
+    m3 = re.search(r'https?://[^\s"\'<>]+\.mpd[^\s"\'<>]*', html)
+    if m3:
+        return {"streamUrl": m3.group(0), "clearKey": None}
     return None
 
 @app.get("/")
