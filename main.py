@@ -350,3 +350,35 @@ async def konde_channel(channel_id: int):
 @app.get("/health")
 async def health():
     return {"status": "ok", "konde_channels_cached": len(konde_cache)}
+
+
+# ── NUR v5 fetch proxy ────────────────────────────────────────────────────────
+
+NUR_FETCH_ALLOWED_HOSTS = {"nur.mpilalivetv.com", "mpilalivetv.com"}
+
+@app.get("/nur-fetch")
+async def nur_fetch(url: str):
+    """
+    Fetch a NUR/mpilalivetv page from Railway IPs (not blocked by NUR v5).
+    Used by VPS backends whose IPs are blocked.
+    Only fetches from allowed NUR domains.
+    """
+    from urllib.parse import urlparse as _up
+    parsed = _up(url)
+    host = parsed.netloc.lower().lstrip("www.")
+    if host not in NUR_FETCH_ALLOWED_HOSTS:
+        raise HTTPException(403, f"Host not allowed: {parsed.netloc}")
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.91 Mobile Safari/537.36",
+        "Referer": "https://www.mpilalivetv.com/",
+        "Origin": "https://www.mpilalivetv.com",
+        "X-Package-Name": "com.nurhd.tv",
+        "X-Requested-With": "com.nurhd.tv",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+        resp = await client.get(url, headers=headers)
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, f"Upstream returned {resp.status_code}")
+    return {"html": resp.text, "final_url": str(resp.url)}
